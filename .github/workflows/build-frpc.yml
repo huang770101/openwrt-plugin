@@ -92,7 +92,7 @@ jobs:
               -I url:https://github.com/fatedier/frp \
               -o "$OUT"
             "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
-            "$APKTOOL" --keys-dir keys verify "$OUT" >/dev/null
+            "$APKTOOL" --keys-dir keys verify "$OUT" || { ls -la keys/; openssl rsa -in /tmp/xiaolongnv.pem -pubout 2>/dev/null | md5sum; md5sum keys/xiaolongnv.pub.pem; exit 1; }
             echo "== 完成: $OUT（验签 OK）"
           done
 
@@ -120,7 +120,7 @@ jobs:
             -I provides:luci-app-frpc-any \
             -o "$OUT"
           "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
-          "$APKTOOL" --keys-dir keys verify "$OUT" >/dev/null
+          "$APKTOOL" --keys-dir keys verify "$OUT" || { ls -la keys/; openssl rsa -in /tmp/xiaolongnv.pem -pubout 2>/dev/null | md5sum; md5sum keys/xiaolongnv.pub.pem; exit 1; }
           echo "== 完成: $OUT（验签 OK）"
 
       - name: 发布 Release（tag=frpc-<版本>）
