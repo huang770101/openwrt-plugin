@@ -14,7 +14,22 @@
 			"path": "frpc"
 		},
 		"depends": {
-			"acl": [ "luci-app-frpc" ]
+			"acl": [
+				"luci-app-frpc"
+			]
+		}
+	},
+	"admin/services/frp/update": {
+		"order": 30,
+		"title": "更新",
+		"action": {
+			"type": "view",
+			"path": "frpc-update"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-frpc"
+			]
 		}
 	}
 }
