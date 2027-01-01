@@ -3,6 +3,7 @@
 'require form';
 'require rpc';
 'require fs';
+'require ui';
 'require tools.widgets as widgets';
 
 /*
@@ -1430,12 +1431,7 @@ return view.extend({
 			);
 		};
 
-		s = m.section(form.NamedSection, '_update');
-		 s.anonymous = true;
-		 s.tab('update', _('更新'));
-
-		 o = s.taboption('update', form.DummyValue, '_updatepane');
-		 o.render = function () {
+		function buildUpdatePane() {
 			const statusEl = E('div', { style: 'margin:6px 0' });
 			const infoEl = E('div', { style: 'margin:6px 0; font-weight:bold' });
 			const btnCheck = E('button', { 'class': 'btn cbi-button cbi-button-action' }, _('检查更新'));
@@ -1518,7 +1514,7 @@ return view.extend({
 				infoEl,
 				statusEl
 			]);
-		};
+		}
 
 		s = m.section(form.NamedSection, 'common', 'conf');
 		s.dynamic = true;
@@ -1627,6 +1623,18 @@ return view.extend({
 			modalonly: true
 		});
 
-		return m.render();
+		return m.render().then(function (mapNode) {
+			const group = E('div', { 'class': 'cbi-map-tabbed' });
+			const tabMain = E('div', { 'data-tab': 'main', 'data-tab-title': _('frp 客户端') });
+			while (mapNode.firstChild)
+				tabMain.appendChild(mapNode.firstChild);
+			group.appendChild(tabMain);
+			group.appendChild(E('div', { 'data-tab': 'update', 'data-tab-title': _('更新') }, [
+				buildUpdatePane()
+			]));
+			mapNode.appendChild(group);
+			ui.tabs.initTabGroup(group.childNodes);
+			return mapNode;
+		});
 	}
 });
