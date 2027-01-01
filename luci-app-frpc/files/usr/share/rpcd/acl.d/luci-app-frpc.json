@@ -15,7 +15,9 @@
 		"write": {
 			"file": {
 				"/usr/bin/frpc-update.sh": [ "exec" ],
-				"/tmp/frpc-update.json": [ "read" ]
+				"/etc/init.d/frpc-update": [ "exec" ],
+				"/tmp/frpc-update.json": [ "read" ],
+				"/tmp/frpc-update.json.req": [ "write" ]
 			},
 			"uci": [ "frpc" ]
 		}

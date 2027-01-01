@@ -3,7 +3,8 @@
 # 原理：查官网最新版 → 下载官方对应架构二进制 → 设备现场打包成正规 apk
 #       → apk add 走包管理账本安装（新旧文件干净交接，账本一致）→ 重启
 # 用法: frpc-update.sh check                输出当前/最新版本 JSON
-#       frpc-update.sh apply [版本] bg      后台执行更新，进度写 /tmp/frpc-update.json
+#       frpc-update.sh worker               procd 托管执行（读 /tmp/frpc-update.json.req）
+# 注意：不要用 file exec 直接跑 apply——rpcd 等 pipe EOF，任何后台子进程都会卡死通道
 STATUS=/tmp/frpc-update.json
 LOG=/tmp/frpc-update.log
 API_URL=https://api.github.com/repos/fatedier/frp/releases/latest
@@ -39,15 +40,13 @@ if [ "$1" = "check" ]; then
 	exit 0
 fi
 
-if [ "$1" = "apply" ]; then
-	if [ "$3" = "bg" ]; then
-		: > "$LOG"
-		( /usr/bin/frpc-update.sh apply "$2" >>"$LOG" 2>&1 </dev/null ) &
-		echo '{"ok":true}'
-		exit 0
-	fi
-
-	VER=$2
+if [ "$1" = "worker" ]; then
+	# procd 托管入口：读点火请求文件，跑完即退（退出码恒 0，避免 respawn 循环）
+	REQ=/tmp/frpc-update.json.req
+	VER=$(sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' "$REQ" 2>/dev/null)
+	rm -f "$REQ"
+	: > "$LOG"
+	exec >>"$LOG" 2>&1
 	[ -z "$VER" ] && VER=$(get_latest)
 	[ -z "$VER" ] && fail "获取版本失败"
 
