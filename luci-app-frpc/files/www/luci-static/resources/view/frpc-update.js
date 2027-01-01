@@ -8,6 +8,7 @@
 			const btnCheck = E('button', { 'class': 'btn cbi-button cbi-button-action' }, _('检查更新'));
 			const btnApply = E('button', { 'class': 'btn cbi-button cbi-button-positive', 'style': 'display:none;margin-left:8px' });
 			let pollTimer = null;
+			let pollCount = 0;
 			let targetVer = '';
 
 			function setStatus(msg) { statusEl.textContent = msg; }
@@ -36,6 +37,7 @@
 			}
 
 			function pollStatus() {
+				pollCount++;
 				return fs.read('/tmp/frpc-update.json').then(function (r) {
 					let d = {};
 					try { d = JSON.parse((r && r.data) || r || '{}'); } catch (e) {}

@@ -2,6 +2,7 @@
 # frpc 在线更新一次性任务（procd 托管，脱离 rpcd 管道）
 # UI 点火流程：fs.write /tmp/frpc-update.json.req -> /etc/init.d/frpc-update start
 # worker 读完 req 后自行删除，任务结束写 /tmp/frpc-update.json
+USE_PROCD=1
 START=99
 
 req=/tmp/frpc-update.json.req
