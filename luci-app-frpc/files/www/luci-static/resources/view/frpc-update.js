@@ -2,6 +2,7 @@
 'require view';
 'require fs';
 
+		function buildUpdatePane() {
 			const statusEl = E('div', { style: 'margin:6px 0' });
 			const infoEl = E('div', { style: 'margin:6px 0; font-weight:bold' });
 			const btnCheck = E('button', { 'class': 'btn cbi-button cbi-button-action' }, _('检查更新'));
@@ -83,6 +84,8 @@
 				infoEl,
 				statusEl
 			]);
+		}
+
 
 return view.extend({
 	render() {
