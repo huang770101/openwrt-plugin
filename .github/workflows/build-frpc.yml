@@ -130,9 +130,10 @@ jobs:
             echo "== 旧 Release 已存在，删除重建"
             gh release delete "$TAG" --yes --cleanup-tag || true
           fi
-          gh release create "$TAG" dist/*.apk \
+          gh release create "$TAG" dist/*.apk keys/xiaolongnv.pub.pem \
             --title "frpc $V（官方源码直编）" \
             --notes "frpc $V：从官方源码 v$V 编译（-tags noweb，裁剪 frpc 自带 web 面板，管理统一走 LuCI），x86_64 + aarch64_cortex-a53，apk 已签名。
 配套 UI：luci-app-frpc 加强版（侧边栏「frp 客户端」定制）。
-新机器先装 keys/xiaolongnv.pub.pem 到 /etc/apk/keys/ 再 apk add。"
+新机器先装公钥再装包（一机一次，装完以后直接 apk add）：
+  wget -O /etc/apk/keys/xiaolongnv.pub.pem https://github.com/${{ github.repository }}/releases/download/$TAG/xiaolongnv.pub.pem"
           echo "== 发布完成: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
