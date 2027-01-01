@@ -75,8 +75,8 @@ jobs:
           V="${{ steps.ver.outputs.version }}"
           APKTOOL=/tmp/apktool/sbin/apk.static
           mkdir -p dist
-          echo "$APK_SIGN_KEY" > /tmp/sign.pem && chmod 600 /tmp/sign.pem
-          wc -c /tmp/sign.pem
+          echo "$APK_SIGN_KEY" > /tmp/xiaolongnv.pem && chmod 600 /tmp/xiaolongnv.pem
+          wc -c /tmp/xiaolongnv.pem
           for pair in "amd64:x86_64" "arm64:aarch64_cortex-a53"; do
             GOA=${pair%%:*}; APKARCH=${pair##*:}
             ROOT=/tmp/root-$APKARCH
@@ -91,7 +91,7 @@ jobs:
               -I license:Apache-2.0 -I maintainer:family \
               -I url:https://github.com/fatedier/frp \
               -o "$OUT"
-            "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/sign.pem "$OUT"
+            "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
             "$APKTOOL" --keys-dir keys verify "$OUT" >/dev/null
             echo "== 完成: $OUT（验签 OK）"
           done
@@ -110,7 +110,7 @@ jobs:
           fi
           grep -q 'frp 客户端' "$MENU" || { echo "UI 定制丢失，中止"; exit 1; }
           OUT="dist/luci-app-frpc-$UIVER.apk"
-          echo "${{ secrets.APK_SIGN_KEY }}" > /tmp/sign.pem
+          echo "${{ secrets.APK_SIGN_KEY }}" > /tmp/xiaolongnv.pem
           "$APKTOOL" mkpkg --no-xattrs --compat=3.0.0_pre2 -F /tmp/uiroot \
             -I name:luci-app-frpc -I version:$UIVER -I arch:noarch \
             -I "description:LuCI Support for frp client" \
@@ -119,7 +119,7 @@ jobs:
             -I depends:libc -I depends:luci-base -I depends:frpc \
             -I provides:luci-app-frpc-any \
             -o "$OUT"
-          "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/sign.pem "$OUT"
+          "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
           "$APKTOOL" --keys-dir keys verify "$OUT" >/dev/null
           echo "== 完成: $OUT（验签 OK）"
 
