@@ -1,0 +1,144 @@
+# frpc 主包 + UI 包一键云端编译（openwrt-plugin 插件库）
+# 触发方式：
+#   1. 网页：Actions → build-frpc → Run workflow（版本号留空=自动取 frp 官方最新）
+#   2. 命令：gh workflow run build-frpc -f version=0.73.0
+# 产物：Release tag=frpc-<版本>，含 x86_64 apk + aarch64_cortex-a53 apk + UI apk（noarch）
+# 规矩（主人 2026-12-28 定）：只编主包 frpc + UI 包，其他（frps/ipk/i18n）一律不编。
+name: build-frpc
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'frp 版本号（不带 v 前缀，留空=官方最新版）'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出插件库
+        uses: actions/checkout@v4
+
+      - name: 解析版本号与 Go 版本
+        id: ver
+        run: |
+          V="${{ github.event.inputs.version }}"
+          if [ -z "$V" ]; then
+            V=$(curl -s https://api.github.com/repos/fatedier/frp/releases/latest \
+              | python3 -c "import json,sys; print(json.load(sys.stdin)['tag_name'].lstrip('v'))")
+          fi
+          # 下载源码探 go.mod 要求的 Go 版本
+          curl -sL "https://github.com/fatedier/frp/archive/refs/tags/v${V}.tar.gz" -o /tmp/src.tgz
+          tar tzf /tmp/src.tgz >/dev/null  # 校验包完整
+          mkdir -p /tmp/frpsrc && tar xzf /tmp/src.tgz -C /tmp/frpsrc --strip-components=1
+          GOVER=$(grep -aE '^go ' /tmp/frpsrc/go.mod | head -1 | awk '{print $2}')
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "gover=$GOVER" >> "$GITHUB_OUTPUT"
+          echo "== 目标版本 v$V，要求 Go $GOVER"
+
+      - name: 安装 Go 工具链
+        uses: actions/setup-go@v5
+        with:
+          go-version: '${{ steps.ver.outputs.gover }}'
+
+      - name: 编译 frpc（双架构，-tags noweb 裁剪自带面板）
+        run: |
+          cd /tmp/frpsrc
+          V="${{ steps.ver.outputs.version }}"
+          export CGO_ENABLED=0 GOPATH="$HOME/go"
+          for a in amd64 arm64; do
+            echo "== go build linux/$a"
+            GOOS=linux GOARCH=$a go build -trimpath -tags noweb -ldflags "-s -w" -o "/tmp/frpc-$a" ./cmd/frpc
+          done
+          [ "$(/tmp/frpc-amd64 -v)" = "$V" ] || { echo "版本号校验失败"; exit 1; }
+          echo "== frpc -v = $V 校验通过"
+
+      - name: 下载 apk 打包工具（apk-tools 3 静态版）
+        run: |
+          mkdir -p /tmp/apktool
+          curl -sL "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/x86_64/apk-tools-static-3.0.15-r0.apk" \
+            -o /tmp/apktool.tgz
+          tar xzf /tmp/apktool.tgz -C /tmp/apktool sbin/apk.static
+          /tmp/apktool/sbin/apk.static --version
+
+      - name: 打包主包 apk（双架构）+ 签名
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          set -x
+          trap 'echo "== 失败于脚本第 $LINENO 行，退出码 $?"' ERR
+          V="${{ steps.ver.outputs.version }}"
+          APKTOOL=/tmp/apktool/sbin/apk.static
+          mkdir -p dist
+          echo "$APK_SIGN_KEY" > /tmp/xiaolongnv.pem && chmod 600 /tmp/xiaolongnv.pem
+          wc -c /tmp/xiaolongnv.pem
+          for pair in "amd64:x86_64" "arm64:aarch64_cortex-a53"; do
+            GOA=${pair%%:*}; APKARCH=${pair##*:}
+            ROOT=/tmp/root-$APKARCH
+            rm -rf "$ROOT"; mkdir -p "$ROOT/usr/bin" "$ROOT/etc/init.d" "$ROOT/etc/config"
+            install -m755 "/tmp/frpc-$GOA" "$ROOT/usr/bin/frpc"
+            install -m755 packages/frpc/shell/frpc.init "$ROOT/etc/init.d/frpc"
+            install -m644 packages/frpc/shell/frpc.config "$ROOT/etc/config/frpc"
+            OUT="dist/frpc-${V}_${APKARCH}.apk"
+            "$APKTOOL" mkpkg --no-xattrs --compat=3.0.0_pre2 -F "$ROOT" \
+              -I name:frpc -I version:$V -I arch:$APKARCH \
+              -I "description:frp client (built from official source)" \
+              -I license:Apache-2.0 -I maintainer:family \
+              -I url:https://github.com/fatedier/frp \
+              -o "$OUT"
+            "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
+            ls -la "$OUT"
+            "$APKTOOL" verify --allow-untrusted "$OUT" || echo "宽松验签也失败 rc=$?"
+            "$APKTOOL" --keys-dir keys verify "$OUT" || { ls -la keys/; openssl rsa -in /tmp/xiaolongnv.pem -pubout 2>/dev/null | md5sum; md5sum keys/xiaolongnv.pub.pem; exit 1; }
+            echo "== 完成: $OUT（验签 OK）"
+          done
+
+      - name: 打包 UI apk（noarch，含「frp 客户端」定制）+ 签名
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
+        run: |
+          APKTOOL=/tmp/apktool/sbin/apk.static
+          UIVER="27.351.64080.$(TZ=Asia/Shanghai date +%m%d)"
+          # 工作副本（不动库里的源文件）
+          cp -a ui/luci-app-frpc /tmp/uiroot
+          MENU=/tmp/uiroot/usr/share/luci/menu.d/luci-app-frpc.json
+          if grep -q '"title": "frp"' "$MENU"; then
+            sed -i 's/"title": "frp"/"title": "frp 客户端"/' "$MENU"
+          fi
+          grep -q 'frp 客户端' "$MENU" || { echo "UI 定制丢失，中止"; exit 1; }
+          OUT="dist/luci-app-frpc-$UIVER.apk"
+          echo "${{ secrets.APK_SIGN_KEY }}" > /tmp/xiaolongnv.pem
+          "$APKTOOL" mkpkg --no-xattrs --compat=3.0.0_pre2 -F /tmp/uiroot \
+            -I name:luci-app-frpc -I version:$UIVER -I arch:noarch \
+            -I "description:LuCI Support for frp client" \
+            -I license:Apache-2.0 -I maintainer:OpenWrt LuCI community \
+            -I url:https://github.com/openwrt/luci \
+            -I depends:libc -I depends:luci-base -I depends:frpc \
+            -I provides:luci-app-frpc-any \
+            -o "$OUT"
+          "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
+          "$APKTOOL" --keys-dir keys verify "$OUT" || { ls -la keys/; openssl rsa -in /tmp/xiaolongnv.pem -pubout 2>/dev/null | md5sum; md5sum keys/xiaolongnv.pub.pem; exit 1; }
+          echo "== 完成: $OUT（验签 OK）"
+
+      - name: 发布 Release（tag=frpc-<版本>）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V="${{ steps.ver.outputs.version }}"
+          TAG="frpc-$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "== 旧 Release 已存在，删除重建"
+            gh release delete "$TAG" --yes --cleanup-tag || true
+          fi
+          gh release create "$TAG" dist/*.apk keys/xiaolongnv.pub.pem \
+            --title "frpc $V（官方源码直编）" \
+            --notes "frpc $V：从官方源码 v$V 编译（-tags noweb，裁剪 frpc 自带 web 面板，管理统一走 LuCI），x86_64 + aarch64_cortex-a53，apk 已签名。
+          配套 UI：luci-app-frpc 加强版（侧边栏「frp 客户端」定制）。
+          新机器先装公钥再装包（一机一次，装完以后直接 apk add）：
+          wget -O /etc/apk/keys/xiaolongnv.pub.pem https://github.com/${{ github.repository }}/releases/download/$TAG/xiaolongnv.pub.pem"
+          echo "== 发布完成: ${{ github.server_url }}/${{ github.repository }}/releases/tag/$TAG"
