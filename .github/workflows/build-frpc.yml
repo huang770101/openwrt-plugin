@@ -70,10 +70,13 @@ jobs:
         env:
           APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
         run: |
+          set -x
+          trap 'echo "== 失败于脚本第 $LINENO 行，退出码 $?"' ERR
           V="${{ steps.ver.outputs.version }}"
           APKTOOL=/tmp/apktool/sbin/apk.static
           mkdir -p dist
           echo "$APK_SIGN_KEY" > /tmp/sign.pem && chmod 600 /tmp/sign.pem
+          wc -c /tmp/sign.pem
           for pair in "amd64:x86_64" "arm64:aarch64_cortex-a53"; do
             GOA=${pair%%:*}; APKARCH=${pair##*:}
             ROOT=/tmp/root-$APKARCH
