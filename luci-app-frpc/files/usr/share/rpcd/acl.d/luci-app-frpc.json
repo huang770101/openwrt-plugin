@@ -4,7 +4,8 @@
 		"read": {
 			"file": {
 				"/etc/group": [ "read" ],
-				"/etc/passwd": [ "read" ]
+				"/etc/passwd": [ "read" ],
+				"/tmp/frpc-update.json": [ "read" ]
 			},
 			"ubus": {
 				"service": [ "list" ]
@@ -12,6 +13,10 @@
 			"uci": [ "frpc" ]
 		},
 		"write": {
+			"file": {
+				"/usr/bin/frpc-update.sh": [ "exec" ],
+				"/tmp/frpc-update.json": [ "read" ]
+			},
 			"uci": [ "frpc" ]
 		}
 	}
