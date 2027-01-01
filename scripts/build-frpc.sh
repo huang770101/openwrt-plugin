@@ -84,7 +84,16 @@ for pair in "amd64:x86_64" "arm64:aarch64_cortex-a53"; do
 done
 
 # ---------- 6. UI 包（含「frp 客户端」定制，noarch）----------
-UIVER="27.351.64080.$(date +%m%d%H%M)"
+# 版本号规则（主人定）：27.351.<编译日期 YYYYMMDD>.<当日流水码 NN>
+SEQFILE="$DIST/.build-seq"
+TODAY=$(date +%Y%m%d)
+if [ -f "$SEQFILE" ] && [ "$(cut -d' ' -f1 "$SEQFILE")" = "$TODAY" ]; then
+  N=$(( $(cut -d' ' -f2 "$SEQFILE") + 1 ))
+else
+  N=1
+fi
+printf '%s %s\n' "$TODAY" "$N" > "$SEQFILE"
+UIVER="27.351.$TODAY.$(printf '%02d' "$N")"
 UIOUT=$DIST/luci-app-frpc-$UIVER.apk
 "$APKTOOL" mkpkg --no-xattrs --compat=3.0.0_pre2 -F "$UIROOT" \
   -I name:luci-app-frpc -I version:$UIVER -I arch:noarch \

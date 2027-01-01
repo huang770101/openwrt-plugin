@@ -1508,9 +1508,8 @@ return view.extend({
 			btnCheck.addEventListener('click', doCheck);
 			btnApply.addEventListener('click', doApply);
 
-			return E('div', {}, [
-				E('p', {}, _('frpc 在线更新：直接从 frp 官方仓库下载二进制，设备现场打包成 apk 后走账本安装，无需重新编译插件。')),
-				E('div', {}, [btnCheck, btnApply]),
+			return E('div', { style: 'padding-left:32px' }, [
+				E('div', { style: 'margin:6px 0' }, [btnCheck, btnApply]),
 				infoEl,
 				statusEl
 			]);
