@@ -1527,6 +1527,10 @@ return view.extend({
 		s.tab('advanced', _('Advanced'));
 		s.tab('log', _('Log Settings'));
 		s.tab('init', _('Startup Settings'));
+		s.tab('update', _('更新'));
+
+		o = s.taboption('update', form.DummyValue, '_updatepane');
+		o.render = buildUpdatePane;
 
 		defTabOpts(s, 'common', commonBaseConf, { optional: true });
 		defTabOpts(s, 'auth', commonAuthConf, { optional: true });
@@ -1623,18 +1627,6 @@ return view.extend({
 			modalonly: true
 		});
 
-		return m.render().then(function (mapNode) {
-			const group = E('div', { 'class': 'cbi-map-tabbed' });
-			const tabMain = E('div', { 'data-tab': 'main', 'data-tab-title': _('frp 客户端') });
-			while (mapNode.firstChild)
-				tabMain.appendChild(mapNode.firstChild);
-			group.appendChild(tabMain);
-			group.appendChild(E('div', { 'data-tab': 'update', 'data-tab-title': _('更新') }, [
-				buildUpdatePane()
-			]));
-			mapNode.appendChild(group);
-			ui.tabs.initTabGroup(group.childNodes);
-			return mapNode;
-		});
+		return m.render();
 	}
 });
