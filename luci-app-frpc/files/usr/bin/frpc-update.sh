@@ -61,7 +61,14 @@ if [ "$1" = "worker" ]; then
 	[ "$(/tmp/frp-dl/frpc -v 2>/dev/null)" = "$VER" ] || fail "版本号校验失败"
 
 	set_status tool
-	curl -sL --max-time 60 "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/${ALPARCH}/${APKTOOL}.apk" -o /tmp/apkt.tgz || fail "apk 工具下载失败"
+	# 打包工具多镜像回退：国内镜像秒下，官方 CDN 兜底
+	rm -f /tmp/apkt.tgz
+	for MIRROR in https://mirrors.tuna.tsinghua.edu.cn/alpine https://mirrors.ustc.edu.cn/alpine https://mirrors.aliyun.com/alpine https://dl-cdn.alpinelinux.org/alpine; do
+		curl -sL --max-time 60 "$MIRROR/v3.23/main/${ALPARCH}/${APKTOOL}.apk" -o /tmp/apkt.tgz \
+			&& tar -tzf /tmp/apkt.tgz >/dev/null 2>&1 && break
+		rm -f /tmp/apkt.tgz
+	done
+	[ -s /tmp/apkt.tgz ] || fail "apk 工具下载失败"
 	rm -rf /tmp/apkt && mkdir -p /tmp/apkt
 	tar -xzf /tmp/apkt.tgz -C /tmp/apkt sbin/apk.static || fail "apk 工具解压失败"
 	[ -x /tmp/apkt/sbin/apk.static ] || fail "apk 工具不可用"
@@ -72,8 +79,17 @@ if [ "$1" = "worker" ]; then
 	mkdir -p "$ROOT/usr/bin" "$ROOT/etc/init.d" "$ROOT/etc/config"
 	# busybox 兼容复制（OpenWrt 无 install 命令）
 	cp -p /tmp/frp-dl/frpc "$ROOT/usr/bin/frpc" || fail "暂存 frpc 失败"
-	cp -p /etc/init.d/frpc "$ROOT/etc/init.d/frpc" || fail "暂存 init 失败"
-	cp -p /etc/config/frpc "$ROOT/etc/config/frpc" || fail "暂存配置失败"
+	# init/config：现役文件优先；缺失（首装/受损）用 UI 包携带的模板兜底
+	if [ -f /etc/init.d/frpc ]; then
+		cp -p /etc/init.d/frpc "$ROOT/etc/init.d/frpc" || fail "暂存 init 失败"
+	else
+		cp -p /usr/share/frpc/init-template "$ROOT/etc/init.d/frpc" || fail "init 模板缺失"
+	fi
+	if [ -f /etc/config/frpc ]; then
+		cp -p /etc/config/frpc "$ROOT/etc/config/frpc" || fail "暂存配置失败"
+	else
+		cp -p /usr/share/frpc/config-default "$ROOT/etc/config/frpc" || fail "config 模板缺失"
+	fi
 	chmod 755 "$ROOT/usr/bin/frpc" "$ROOT/etc/init.d/frpc"
 	chmod 600 "$ROOT/etc/config/frpc"
 	# 关卡：暂存不完整绝不打包，绝不安装
