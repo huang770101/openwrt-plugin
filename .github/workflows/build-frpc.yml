@@ -92,6 +92,8 @@ jobs:
               -I url:https://github.com/fatedier/frp \
               -o "$OUT"
             "$APKTOOL" --allow-untrusted adbsign --sign-key /tmp/xiaolongnv.pem "$OUT"
+            ls -la "$OUT"
+            "$APKTOOL" verify --allow-untrusted "$OUT" || echo "宽松验签也失败 rc=$?"
             "$APKTOOL" --keys-dir keys verify "$OUT" || { ls -la keys/; openssl rsa -in /tmp/xiaolongnv.pem -pubout 2>/dev/null | md5sum; md5sum keys/xiaolongnv.pub.pem; exit 1; }
             echo "== 完成: $OUT（验签 OK）"
           done
