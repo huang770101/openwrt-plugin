@@ -97,6 +97,7 @@ UIVER="27.351.$TODAY.$(printf '%02d' "$N")"
 UIOUT=$DIST/luci-app-frpc-$UIVER.apk
 "$APKTOOL" mkpkg --no-xattrs --compat=3.0.0_pre2 -F "$UIROOT" \
   -s "post-install:$REPODIR/luci-app-frpc/post-install.sh" \
+  -s "post-upgrade:$REPODIR/luci-app-frpc/post-install.sh" \
   -I name:luci-app-frpc -I version:$UIVER -I arch:noarch \
   -I "description:LuCI Support for frp client" \
   -I license:Apache-2.0 -I maintainer:OpenWrt LuCI community \

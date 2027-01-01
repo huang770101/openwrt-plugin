@@ -70,8 +70,12 @@
 				setStatus(_('正在启动更新…'));
 				return fs.exec('/usr/bin/frpc-update.sh', ['apply', targetVer, 'bg']).then(function () {
 					pollTimer = setInterval(pollStatus, 2000);
-				}).catch(function () {
-					setStatus(_('无法启动更新脚本'));
+				}).catch(function (e) {
+					const reason = (e && e.message) ? e.message : '';
+					if (reason.indexOf(' Permission denied') !== -1 || reason.indexOf('ACCESS_DENIED') !== -1)
+						setStatus(_('无法启动更新脚本：权限不足——请退出重新登录后重试（安装/升级插件后需要重新登录）'));
+					else
+						setStatus(_('无法启动更新脚本：') + (reason || _('未知原因，请重新登录后重试')));
 					btnApply.disabled = false;
 				});
 			}

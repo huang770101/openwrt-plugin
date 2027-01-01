@@ -1,5 +1,5 @@
 #!/bin/sh
-# frpc 在线更新脚本 —— luci-app-frpc「更新」页签专用
+# frpc 在线更新脚本 —— luci-app-frpc「更新」页专用
 # 原理：查官网最新版 → 下载官方对应架构二进制 → 设备现场打包成正规 apk
 #       → apk add 走包管理账本安装（新旧文件干净交接，账本一致）→ 重启
 # 用法: frpc-update.sh check                输出当前/最新版本 JSON
@@ -10,6 +10,7 @@ API_URL=https://api.github.com/repos/fatedier/frp/releases/latest
 APKTOOL=apk-tools-static-3.0.15-r0
 
 set_status() { printf '{"step":"%s"}\n' "$1" > "$STATUS"; }
+fail() { printf '{"error":"%s"}\n' "$1" > "$STATUS"; exit 0; }
 
 ARCH=$(uname -m)
 case "$ARCH" in
@@ -41,49 +42,73 @@ fi
 if [ "$1" = "apply" ]; then
 	if [ "$3" = "bg" ]; then
 		: > "$LOG"
-		( /usr/bin/frpc-update.sh apply "$2" >>"$LOG" 2>&1 ) &
+		( /usr/bin/frpc-update.sh apply "$2" >>"$LOG" 2>&1 </dev/null ) &
 		echo '{"ok":true}'
 		exit 0
 	fi
 
 	VER=$2
 	[ -z "$VER" ] && VER=$(get_latest)
-	[ -z "$VER" ] && { printf '{"error":"获取版本失败"}\n' > "$STATUS"; exit 0; }
+	[ -z "$VER" ] && fail "获取版本失败"
 
 	set_status download
-	curl -sL --max-time 300 "https://github.com/fatedier/frp/releases/download/v${VER}/frp_${VER}_linux_${GOARCH}.tar.gz" -o /tmp/frp-dl.tgz || { printf '{"error":"下载官方包失败"}\n' > "$STATUS"; exit 0; }
-	tar -tzf /tmp/frp-dl.tgz >/dev/null 2>&1 || { printf '{"error":"下载损坏"}\n' > "$STATUS"; exit 0; }
+	curl -sL --max-time 300 "https://github.com/fatedier/frp/releases/download/v${VER}/frp_${VER}_linux_${GOARCH}.tar.gz" -o /tmp/frp-dl.tgz || fail "下载官方包失败"
+	tar -tzf /tmp/frp-dl.tgz >/dev/null 2>&1 || fail "下载损坏"
 
 	set_status extract
 	rm -rf /tmp/frp-dl && mkdir -p /tmp/frp-dl
-	tar -xzf /tmp/frp-dl.tgz -C /tmp/frp-dl --strip-components=1
-	[ -x /tmp/frp-dl/frpc ] || { printf '{"error":"包里没有 frpc"}\n' > "$STATUS"; exit 0; }
-	[ "$(/tmp/frp-dl/frpc -v)" = "$VER" ] || { printf '{"error":"版本号校验失败"}\n' > "$STATUS"; exit 0; }
+	tar -xzf /tmp/frp-dl.tgz -C /tmp/frp-dl --strip-components=1 || fail "解压失败"
+	[ -x /tmp/frp-dl/frpc ] || fail "包里没有 frpc"
+	[ "$(/tmp/frp-dl/frpc -v 2>/dev/null)" = "$VER" ] || fail "版本号校验失败"
 
 	set_status tool
-	curl -sL --max-time 60 "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/${ALPARCH}/${APKTOOL}.apk" -o /tmp/apkt.tgz || { printf '{"error":"apk 工具下载失败"}\n' > "$STATUS"; exit 0; }
+	curl -sL --max-time 60 "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/${ALPARCH}/${APKTOOL}.apk" -o /tmp/apkt.tgz || fail "apk 工具下载失败"
 	rm -rf /tmp/apkt && mkdir -p /tmp/apkt
-	tar -xzf /tmp/apkt.tgz -C /tmp/apkt sbin/apk.static
+	tar -xzf /tmp/apkt.tgz -C /tmp/apkt sbin/apk.static || fail "apk 工具解压失败"
+	[ -x /tmp/apkt/sbin/apk.static ] || fail "apk 工具不可用"
 
 	set_status pack
 	ROOT=/tmp/frpc-upgrade-root
 	rm -rf "$ROOT"
 	mkdir -p "$ROOT/usr/bin" "$ROOT/etc/init.d" "$ROOT/etc/config"
-	install -m755 /tmp/frp-dl/frpc "$ROOT/usr/bin/frpc"
-	install -m755 /etc/init.d/frpc "$ROOT/etc/init.d/frpc"
-	install -m644 /etc/config/frpc "$ROOT/etc/config/frpc"
+	# busybox 兼容复制（OpenWrt 无 install 命令）
+	cp -p /tmp/frp-dl/frpc "$ROOT/usr/bin/frpc" || fail "暂存 frpc 失败"
+	cp -p /etc/init.d/frpc "$ROOT/etc/init.d/frpc" || fail "暂存 init 失败"
+	cp -p /etc/config/frpc "$ROOT/etc/config/frpc" || fail "暂存配置失败"
+	chmod 755 "$ROOT/usr/bin/frpc" "$ROOT/etc/init.d/frpc"
+	chmod 600 "$ROOT/etc/config/frpc"
+	# 关卡：暂存不完整绝不打包，绝不安装
+	[ -x "$ROOT/usr/bin/frpc" ] || fail "暂存不完整，中止安装"
+
 	APKFILE=/tmp/frpc-${VER}.apk
 	/tmp/apkt/sbin/apk.static mkpkg --no-xattrs --compat=3.0.0_pre2 -F "$ROOT" \
 		-I name:frpc -I version:$VER -I arch:$APKARCH \
 		-I "description:frp client (on-device update)" -I license:Apache-2.0 -I maintainer:family \
-		-I url:https://github.com/fatedier/frp -o "$APKFILE" || { printf '{"error":"现场打包失败"}\n' > "$STATUS"; exit 0; }
+		-I url:https://github.com/fatedier/frp -o "$APKFILE" || fail "现场打包失败"
+	[ -s "$APKFILE" ] || fail "打包产物为空"
 
 	set_status install
-	RUNNING=0; pidof frpc >/dev/null 2>&1 && RUNNING=1
-	apk add --allow-untrusted "$APKFILE" || { printf '{"error":"apk 安装失败"}\n' > "$STATUS"; exit 0; }
+	# 装前备份现役三件，坏了能救回来
+	BK=/tmp/frpc-rollback
+	rm -rf "$BK" && mkdir -p "$BK"
+	[ -f /usr/bin/frpc ] && cp -p /usr/bin/frpc "$BK/frpc.bin"
+	[ -f /etc/init.d/frpc ] && cp -p /etc/init.d/frpc "$BK/frpc.init"
+	[ -f /etc/config/frpc ] && cp -p /etc/config/frpc "$BK/frpc.config"
+
+	apk add --allow-untrusted "$APKFILE" || fail "apk 安装失败"
+
+	# 装后校验：本体缺失或版本不对，立刻回滚
+	NEWV=$(/usr/bin/frpc -v 2>/dev/null)
+	if [ "$NEWV" != "$VER" ]; then
+		apk del frpc >/dev/null 2>&1
+		[ -f "$BK/frpc.bin" ] && cp -p "$BK/frpc.bin" /usr/bin/frpc && chmod 755 /usr/bin/frpc
+		[ -f "$BK/frpc.init" ] && cp -p "$BK/frpc.init" /etc/init.d/frpc && chmod 755 /etc/init.d/frpc
+		[ -f "$BK/frpc.config" ] && cp -p "$BK/frpc.config" /etc/config/frpc && chmod 600 /etc/config/frpc
+		fail "安装校验失败已回滚"
+	fi
 
 	set_status restart
-	[ "$RUNNING" = 1 ] && /etc/init.d/frpc restart
+	pidof frpc >/dev/null 2>&1 && /etc/init.d/frpc restart
 	NEWV=$(/usr/bin/frpc -v 2>/dev/null)
 	printf '{"done":1,"version":"%s"}\n' "$NEWV" > "$STATUS"
 	exit 0
